@@ -1,0 +1,1377 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Мобильный Серый Кит</title>
+    <!-- Подключаем официальный SDK PubNub -->
+    <script src="https://cdn.pubnub.com/sdk/javascript/pubnub.7.2.2.min.js"></script>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; -webkit-tap-highlight-color: transparent; }
+        
+        html, body {
+            overflow: hidden;
+            height: 100vh; height: 100dvh;
+            background-color: #1a1a1a; /* Основной фон приложения */
+            color: #ffffff;
+        }
+
+        body { display: flex; flex-direction: column; position: relative; }
+
+        /* ЗАПРЕТ ВЫДЕЛЕНИЯ И НАЖАТИЯ НА PNG ИЗОБРАЖЕНИЯ */
+        img[src$=".png"], .verified-badge {
+            -webkit-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+            user-select: none;
+            pointer-events: none;
+            -webkit-touch-callout: none; /* Запрет контекстного меню на iOS */
+        }
+
+        /* Экран входа / Авторизация */
+        #login-screen {
+            position: fixed; 
+            top: 0; left: 0;
+            width: 100%; height: 100%; 
+            z-index: 100; 
+            display: flex; 
+            flex-direction: column; 
+            justify-content: center; 
+            align-items: center;
+            background-color: #1a1a1a;
+        }
+
+        /* Шапка СЕРАЯ */
+        header {
+            background-color: #2d2d2d;
+            padding: 12px 20px;
+            padding-top: calc(12px + env(safe-area-inset-top, 0px));
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid #444;
+            z-index: 10;
+            gap: 10px;
+        }
+
+        header .logo-container {
+            flex: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        header .logout-btn { background: none; border: none; font-size: 1.5rem; color: #aaa; cursor: pointer; }
+
+        /* Кнопки в шапке */
+        .lang-btn, .clear-btn {
+            background-color: #444;
+            color: #fff;
+            border: 1px solid #555;
+            padding: 6px 12px;
+            border-radius: 12px;
+            font-size: 0.8rem;
+            font-weight: bold;
+            cursor: pointer;
+            text-transform: uppercase;
+        }
+        .clear-btn { background-color: #5c2c2c; border-color: #7a3a3a; }
+
+        /* Чат */
+        #chat-box {
+            flex: 1;
+            overflow-y: auto;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            overscroll-behavior-y: contain;
+            -webkit-overflow-scrolling: touch;
+        }
+
+        /* СООБЩЕНИЯ */
+        .message {
+            max-width: 85%;
+            padding: 12px 16px;
+            border-radius: 18px;
+            font-size: 1rem;
+            line-height: 1.4;
+            word-wrap: break-word;
+            transition: all 0.3s ease;
+            position: relative;
+            
+            /* Отключаем стандартное выделение текста на смартфонах при зажатии */
+            -webkit-user-select: none;
+            -moz-user-select: none;
+            -ms-user-select: none;
+            user-select: none;
+        }
+
+        /* Эффект удержания пальца на сообщении */
+        .message.holding {
+            transform: scale(0.96);
+            opacity: 0.7;
+        }
+
+        /* Мои сообщения (справа) - Темно-серый */
+        .message.my-msg {
+            background-color: #404040;
+            color: #ffffff;
+            align-self: flex-end;
+            border-bottom-right-radius: 4px;
+        }
+
+        /* Чужие сообщения (слева) - Светлее, чтобы видеть текст */
+        .message.other-msg {
+            background-color: #333333;
+            color: #eeeeee;
+            align-self: flex-start;
+            border-bottom-left-radius: 4px;
+            border: 1px solid #4a4a4a;
+        }
+
+        .message .username { font-size: 0.75rem; color: #888; margin-bottom: 4px; display: block; font-weight: bold; }
+        
+        /* СТИЛИ ДЛЯ РОЛЕЙ */
+        .owner-badge {
+            display: inline-block;
+            background-color: #d93838;
+            color: #fff;
+            font-size: 0.65rem;
+            font-weight: bold;
+            padding: 2px 6px;
+            border-radius: 4px;
+            margin-bottom: 3px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .admin-badge {
+            display: inline-block;
+            background-color: #2b7de9;
+            color: #fff;
+            font-size: 0.65rem;
+            font-weight: bold;
+            padding: 2px 6px;
+            border-radius: 4px;
+            margin-bottom: 3px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .curator-badge {
+            display: inline-block;
+            background-color: #17b07b;
+            color: #fff;
+            font-size: 0.65rem;
+            font-weight: bold;
+            padding: 2px 6px;
+            border-radius: 4px;
+            margin-bottom: 3px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .mod-badge {
+            display: inline-block;
+            background-color: #e67e22;
+            color: #fff;
+            font-size: 0.65rem;
+            font-weight: bold;
+            padding: 2px 6px;
+            border-radius: 4px;
+            margin-bottom: 3px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .verified-badge {
+            width: 14px;
+            height: 14px;
+            vertical-align: middle;
+            margin-left: 4px;
+            margin-bottom: 2px;
+        }
+
+        /* Ссылка на создателя в сообщении */
+        .message a { color: #5288c1; text-decoration: none; font-weight: bold; }
+        .message a:hover { text-decoration: underline; }
+
+        /* Контейнер для кнопки СТАРТ внизу экрана */
+        #start-btn-container {
+            display: none; 
+            padding: 15px;
+            background-color: #2d2d2d;
+            border-top: 1px solid #444;
+            padding-bottom: calc(15px + env(safe-area-inset-bottom, 0px));
+            z-index: 15;
+        }
+
+        /* Инлайн-меню после /start */
+        #bot-menu-container {
+            display: none; 
+            background-color: #2d2d2d;
+            border-top: 1px solid #444;
+            padding: 10px 12px 10px 12px;
+            z-index: 12;
+        }
+
+        .bot-menu-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        .bot-menu-btn {
+            background-color: #1a1a1a;
+            color: #ffffff;
+            border: 1px solid #444;
+            padding: 12px 8px;
+            border-radius: 16px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-transform: uppercase;
+        }
+
+        .bot-menu-btn.full-row {
+            grid-column: span 2;
+        }
+
+        /* Панель ввода */
+        #chat-form {
+            display: flex;
+            padding: 15px;
+            background-color: #2d2d2d;
+            border-top: 1px solid #444;
+            align-items: center;
+            padding-bottom: calc(15px + env(safe-area-inset-bottom, 0px));
+        }
+
+        #chat-form input {
+            flex: 1;
+            min-width: 0;
+            padding: 12px;
+            border-radius: 20px;
+            border: 1px solid #444;
+            background-color: #1a1a1a;
+            color: white;
+            font-size: 16px; 
+        }
+
+        #chat-form button {
+            background-color: #555;
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            margin-left: 10px;
+            border-radius: 20px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        /* СТИЛИ ИГРЫ КРЕСТИКИ-НОЛИКИ */
+        .game-container {
+            margin-top: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .tic-tac-toe-board {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 6px;
+            width: 180px;
+            margin: 5px 0;
+        }
+
+        .cell {
+            width: 56px;
+            height: 56px;
+            background-color: #222;
+            border: 1px solid #444;
+            border-radius: 10px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 1.4rem;
+            font-weight: bold;
+            cursor: pointer;
+        }
+
+        .cell:active {
+            background-color: #333;
+        }
+
+        .game-status {
+            font-size: 0.85rem;
+            color: #aaa;
+            font-weight: bold;
+        }
+
+        /* Стили для выбора режима игры */
+        .mode-selection-box {
+            margin-top: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .mode-btn {
+            background: #222;
+            border: 1px solid #444;
+            color: white;
+            padding: 10px;
+            border-radius: 12px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-bottom: 4px;
+        }
+
+        /* МОДАЛЬНОЕ ОКНО ОНЛАЙН ИГРОКОВ */
+        #online-modal {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background-color: rgba(0, 0, 0, 0.85);
+            z-index: 200;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        .modal-content {
+            background-color: #2d2d2d;
+            border: 1px solid #444;
+            border-radius: 20px;
+            width: 100%;
+            max-width: 320px;
+            max-height: 80vh;
+            display: flex;
+            flex-direction: column;
+            padding: 20px;
+        }
+        .modal-header {
+            font-size: 1.1rem;
+            font-weight: bold;
+            margin-bottom: 15px;
+            text-align: center;
+            color: #ccc;
+        }
+        .user-list-container {
+            flex: 1;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin-bottom: 15px;
+        }
+        .modal-close-btn {
+            background-color: #444;
+            color: white;
+            border: none;
+            padding: 12px;
+            border-radius: 15px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .no-users-text {
+            text-align: center;
+            color: #777;
+            font-size: 0.9rem;
+            padding: 10px;
+        }
+
+        /* ВСПЛЫВАЮЩЕЕ ПАНЕЛЬ ОТМЕНЫ УДАЛЕНИЯ (SNACKBAR) */
+        #undo-snackbar {
+            visibility: hidden;
+            min-width: 280px;
+            background-color: #333333;
+            color: #fff;
+            text-align: left;
+            border-radius: 16px;
+            padding: 16px;
+            position: fixed;
+            z-index: 300;
+            left: 50%;
+            bottom: calc(90px + env(safe-area-inset-bottom, 0px));
+            transform: translateX(-50%);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+            border: 1px solid #555;
+            transition: visibility 0s, opacity 0.3s ease-in-out;
+            opacity: 0;
+        }
+        #undo-snackbar.show {
+            visibility: visible;
+            opacity: 1;
+        }
+        #undo-btn {
+            background-color: #5c5c5c;
+            color: #ffbe3b;
+            border: none;
+            padding: 6px 12px;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+            text-transform: uppercase;
+            font-size: 0.85rem;
+            margin-left: 15px;
+        }
+        #undo-btn:active { background-color: #444; }
+    </style>
+</head>
+<body>
+
+    <!-- ЭКРАН ВХОДА -->
+    <div id="login-screen">
+        <h2 id="login-title" style="margin-bottom:20px;">Вход в чат</h2>
+        <form id="login-form" style="display: flex; flex-direction: column; width: 260px;">
+            <input type="text" id="username-input" placeholder="Никнейм..." autocomplete="off" required style="padding:15px; border-radius:20px; border:1px solid #444; background:#333; color:white; margin-bottom:10px; text-align: center;">
+            <button type="submit" id="login-submit-btn" style="padding:15px; border-radius:20px; border:none; background:#555; color:white; font-weight: bold; cursor: pointer;">Войти</button>
+        </form>
+    </div>
+
+    <!-- МОДАЛЬНОЕ ОКНО СПИСКА ИГРОКОВ / УПРАВЛЕНИЯ ПРАВАМИ -->
+    <div id="online-modal">
+        <div class="modal-content">
+            <div id="modal-title" class="modal-header">Игроки онлайн</div>
+            <div id="user-list" class="user-list-container"></div>
+            <button type="button" id="modal-close" class="modal-close-btn">Отмена</button>
+        </div>
+    </div>
+
+    <!-- ВСПЛЫВАЮЩЕЕ УВЕДОМЛЕНИЕ ДЛЯ ОТМЕНЫ -->
+    <div id="undo-snackbar">
+        <span id="undo-text">Сообщение удалено</span>
+        <button id="undo-btn">Отмена</button>
+    </div>
+
+    <!-- ЧАТ -->
+    <header>
+        <button type="button" class="lang-btn" id="lang-toggle-btn">EN</button>
+        <div class="logo-container">
+            <div id="chat-logo-title" style="font-weight:bold; color:#ccc; text-align: center; font-size: 0.9rem;">СЕРЫЙ КИТ-ТВОЙ ВИРТУАЛЬНЫЙ ПОМОЩНИК</div>
+        </div>
+        <button type="button" class="clear-btn" id="clear-chat-btn">🗑️</button>
+        <button class="logout-btn" id="logout-btn">✕</button>
+    </header>
+
+    <div id="chat-box"></div>
+
+    <!-- ИНТЕРФЕЙС МЕНЮ БОТА -->
+    <div id="bot-menu-container">
+        <div class="bot-menu-grid">
+            <button type="button" class="bot-menu-btn" id="btn-support">🎧 Поддержка</button>
+            <button type="button" class="bot-menu-btn" id="btn-game">🎮 Мини игра</button>
+            <button type="button" class="bot-menu-btn full-row" id="btn-creator">👑 Создатель бота</button>
+        </div>
+    </div>
+
+    <!-- БЛОК КНОПКИ СТАРТ -->
+    <div id="start-btn-container">
+        <button type="button" id="start-action-btn" style="width:100%; padding:15px; background:#444; color:white; border:none; border-radius:20px; font-weight: bold; cursor: pointer;">🚀 СТАРТ</button>
+    </div>
+
+    <!-- ФОРМА ОТПРАВКИ -->
+    <form id="chat-form">
+        <input type="text" id="msg-input" placeholder="Сообщение..." autocomplete="off" required>
+        <button type="submit">OK</button>
+    </form>
+
+    <script>
+        const channelName = 'mobile-grey-chat';
+        
+        let myUsername = '';
+        let pubnub = null;
+        let activeOnlineGame = null; // Хранит состояние сетевой сессии игры
+        let currentOnlineUsers = []; // Список активных пользователей в сети
+        
+        // Глобальная база ролей на клиенте (синхронизируется через PubNub)
+        let userRoles = {}; 
+
+        // Переменные для механизма отмены удаления
+        let undoTimeoutId = null;
+        let pendingDeleteMsgId = null;
+
+        // Языковая база данных чата
+        const langData = {
+            ru: {
+                loginTitle: "Вход в чат",
+                usernamePlaceholder: "Никнейм...",
+                loginSubmit: "Войти",
+                logoTitle: "СЕРЫЙ КИТ-ТВОЙ ВИРТУАЛЬНЫЙ ПОМОЩНИК",
+                btnSupport: "🎧 Поддержка",
+                btnGame: "🎮 Мини игра",
+                btnCreator: "👑 Создатель бота",
+                btnStart: "🚀 СТАРТ",
+                inputPlaceholder: "Сообщение...",
+                botName: "Бот-Ассистент",
+                msgSupport: "🎧 Вызвана служба поддержки. Опишите вашу проблему. Введите /back, чтобы вернуть меню.",
+                msgGame: "🎮 Выберите режим игры: Введите /back, чтобы вернуть меню.",
+                msgCreator: "👑 Создатель этого бота: <a href='https://t.me/CBO_A' target='_blank'>t.me/CBO_A</a>. Введите /back, чтобы вернуть меню.",
+                gameTurnX: "Ход: ❌",
+                gameTurnO: "Ход: ⭕",
+                gameWinX: "Победили: ❌!",
+                gameWinO: "Победили: ⭕!",
+                gameDraw: "Ничья! 🤝",
+                botMode: "🤖 Играть с ботом",
+                pvpMode: "👥 Играть с игроком",
+                inviteSent: "📨 Вы отправили приглашение игроку ",
+                inviteWaiting: ". Ожидание...",
+                inviteReceived: "⚔️ Пользователь приглашает вас сыграть в Крестики-Нолики!",
+                acceptBtn: "✅ Принять вызов",
+                gameTerminated: "🏁 Игра завершена и удалена из чата.",
+                notYourTurn: "⏳ Сейчас не ваш ход!",
+                clearConfirm: "Вы уверены, что хотите полностью очистить историю чата у себя?",
+                deleteConfirm: "Удалить это сообщение для всех пользователей?",
+                modalTitle: "пользователи онлайн",
+                modalClose: "Отмена",
+                noUsers: "Никого нет в сети 📭",
+                undoText: "Сообщение удалено",
+                undoBtn: "Отмена"
+            },
+            en: {
+                loginTitle: "Chat Login",
+                usernamePlaceholder: "Username...",
+                loginSubmit: "Login",
+                logoTitle: "GREY WHALE-YOUR VIRTUAL ASSISTANT",
+                btnSupport: "🎧 Support",
+                btnGame: "🎮 Mini Game",
+                btnCreator: "👑 Bot Creator",
+                btnStart: "🚀 START",
+                inputPlaceholder: "Message...",
+                botName: "Bot Assistant",
+                msgSupport: "🎧 Support team called. Please describe your issue. Type /back to return to the menu.",
+                msgGame: "🎮 Select game mode: Type /back to return to the menu.",
+                msgCreator: "👑 Creator of this bot: <a href='https://t.me/CBO_A' target='_blank'>t.me/CBO_A</a>. Type /back to return to the menu.",
+                gameTurnX: "Turn: ❌",
+                gameTurnO: "Turn: ⭕",
+                gameWinX: "Winner: ❌!",
+                gameWinO: "Winner: ⭕!",
+                gameDraw: "Draw! 🤝",
+                botMode: "🤖 Play with Bot",
+                pvpMode: "👥 Play with Player",
+                inviteSent: "Invitation sent to ",
+                inviteWaiting: ". Waiting...",
+                inviteReceived: "⚔️ User invites you to play Tic-Tac-Toe!",
+                acceptBtn: "✅ Accept Challenge",
+                gameTerminated: "🏁 Game finished and removed from chat.",
+                notYourTurn: "⏳ It's not your turn!",
+                clearConfirm: "Are you sure you want to clear your chat history completely?",
+                deleteConfirm: "Delete this message for all players?",
+                modalTitle: "Users Online",
+                modalClose: "Cancel",
+                noUsers: "No users online 📭",
+                undoText: "Message deleted",
+                undoBtn: "Undo"
+            }
+        };
+
+        let currentLang = localStorage.getItem('chat_lang') || 'ru';
+
+        const loginScreen = document.getElementById('login-screen');
+        const loginForm = document.getElementById('login-form');
+        const usernameInput = document.getElementById('username-input');
+        const logoutBtn = document.getElementById('logout-btn');
+        const langToggleBtn = document.getElementById('lang-toggle-btn');
+        const clearChatBtn = document.getElementById('clear-chat-btn');
+
+        const chatBox = document.getElementById('chat-box');
+        const chatForm = document.getElementById('chat-form');
+        const msgInput = document.getElementById('msg-input');
+        
+        const startBtnContainer = document.getElementById('start-btn-container');
+        const startActionBtn = document.getElementById('start-action-btn');
+
+        const botMenuContainer = document.getElementById('bot-menu-container');
+        const btnSupport = document.getElementById('btn-support');
+        const btnGame = document.getElementById('btn-game');
+        const btnCreator = document.getElementById('btn-creator');
+
+        // Элементы модального окна
+        const onlineModal = document.getElementById('online-modal');
+        const modalTitle = document.getElementById('modal-title');
+        const userListContainer = document.getElementById('user-list');
+        const modalCloseBtn = document.getElementById('modal-close');
+
+        // Элементы Snackbar отмены удаления
+        const undoSnackbar = document.getElementById('undo-snackbar');
+        const undoText = document.getElementById('undo-text');
+        const undoBtn = document.getElementById('undo-btn');
+
+        function applyLocalization() {
+            const strings = langData[currentLang];
+            const previousLang = currentLang === 'ru' ? 'en' : 'ru';
+            const oldStrings = langData[previousLang];
+            
+            document.getElementById('login-title').innerText = strings.loginTitle;
+            usernameInput.placeholder = strings.usernamePlaceholder;
+            document.getElementById('login-submit-btn').innerText = strings.loginSubmit;
+            document.getElementById('chat-logo-title').innerText = strings.logoTitle;
+            msgInput.placeholder = strings.inputPlaceholder;
+            
+            btnSupport.innerText = strings.btnSupport;
+            btnGame.innerText = strings.btnGame;
+            btnCreator.innerText = strings.btnCreator;
+            startActionBtn.innerText = strings.btnStart;
+
+            modalTitle.innerText = strings.modalTitle;
+            modalCloseBtn.innerText = strings.modalClose;
+            undoText.innerText = strings.undoText;
+            undoBtn.innerText = strings.undoBtn;
+
+            langToggleBtn.innerText = currentLang === 'ru' ? 'EN' : 'RU';
+
+            const allMessages = chatBox.querySelectorAll('.message');
+            allMessages.forEach(msg => {
+                const usernameSpan = msg.querySelector('.username');
+                const contentSpan = msg.querySelector('.msg-content');
+                if (!contentSpan) return;
+
+                if (usernameSpan && (usernameSpan.innerText.includes(oldStrings.botName) || usernameSpan.innerText.includes(strings.botName))) {
+                    if(usernameSpan.querySelector('.bot-label-text')) {
+                        usernameSpan.querySelector('.bot-label-text').innerText = strings.botName;
+                    } else {
+                        usernameSpan.innerText = strings.botName;
+                    }
+                }
+
+                let innerHTML = contentSpan.innerHTML;
+
+                if (innerHTML.includes(oldStrings.msgSupport)) contentSpan.innerHTML = innerHTML.replace(oldStrings.msgSupport, strings.msgSupport);
+                if (innerHTML.includes(oldStrings.msgGame)) contentSpan.innerHTML = innerHTML.replace(oldStrings.msgGame, strings.msgGame);
+                if (innerHTML.includes(oldStrings.msgCreator)) contentSpan.innerHTML = innerHTML.replace(oldStrings.msgCreator, strings.msgCreator);
+                if (innerHTML.includes(oldStrings.gameTerminated)) contentSpan.innerHTML = innerHTML.replace(oldStrings.gameTerminated, strings.gameTerminated);
+                if (innerHTML.includes(oldStrings.inviteReceived)) contentSpan.innerHTML = innerHTML.replace(oldStrings.inviteReceived, strings.inviteReceived);
+
+                const modeButtons = contentSpan.querySelectorAll('.mode-btn');
+                modeButtons.forEach(btn => {
+                    if (btn.innerText === oldStrings.botMode) btn.innerText = strings.botMode;
+                    if (btn.innerText === oldStrings.pvpMode) btn.innerText = strings.pvpMode;
+                    if (btn.innerText === oldStrings.acceptBtn) btn.innerText = strings.acceptBtn;
+                });
+
+                const gameStatus = contentSpan.querySelector('.game-status');
+                if (gameStatus) {
+                    if (gameStatus.innerText === oldStrings.gameTurnX) gameStatus.innerText = strings.gameTurnX;
+                    if (gameStatus.innerText === oldStrings.gameTurnO) gameStatus.innerText = strings.gameTurnO;
+                    if (gameStatus.innerText === oldStrings.gameWinX) gameStatus.innerText = strings.gameWinX;
+                    if (gameStatus.innerText === oldStrings.gameWinO) gameStatus.innerText = strings.gameWinO;
+                    if (gameStatus.innerText === oldStrings.gameDraw) gameStatus.innerText = strings.gameDraw;
+                }
+            });
+        }
+
+        langToggleBtn.addEventListener('click', () => {
+            currentLang = currentLang === 'ru' ? 'en' : 'ru';
+            localStorage.setItem('chat_lang', currentLang);
+            applyLocalization();
+        });
+
+        clearChatBtn.addEventListener('click', () => {
+            if (confirm(langData[currentLang].clearConfirm)) {
+                chatBox.innerHTML = '';
+            }
+        });
+
+        window.addEventListener('DOMContentLoaded', () => {
+            applyLocalization(); 
+            const savedUsername = localStorage.getItem('chat_username');
+            if (savedUsername) {
+                startChat(savedUsername);
+            }
+        });
+
+        loginForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const username = usernameInput.value.trim();
+            if (username) {
+                localStorage.setItem('chat_username', username);
+                startChat(username);
+            }
+        });
+
+        function startChat(username) {
+            myUsername = username;
+            loginScreen.style.display = 'none';
+
+            const isStarted = localStorage.getItem('chat_started_' + myUsername);
+            if (isStarted) {
+                chatForm.style.display = 'flex';
+                botMenuContainer.style.display = 'none'; 
+                startBtnContainer.style.display = 'none';
+            } else {
+                chatForm.style.display = 'none';
+                startBtnContainer.style.display = 'block';
+                botMenuContainer.style.display = 'none';
+            }
+
+            try {
+                pubnub = new PubNub({
+                    publishKey: 'demo',
+                    subscribeKey: 'demo',
+                    userId: myUsername
+                });
+
+                pubnub.addListener({
+                    message: function(event) {
+                        const data = event.message;
+                        
+                        if (data.type === 'delete_msg') {
+                            if (pendingDeleteMsgId === data.msgId) {
+                                clearUndoProcess();
+                            }
+                            const targetMsg = document.getElementById(data.msgId);
+                            if (targetMsg) {
+                                targetMsg.style.opacity = '0';
+                                targetMsg.style.transform = 'scale(0.8)';
+                                setTimeout(() => targetMsg.remove(), 300);
+                            }
+                            return;
+                        }
+
+                        // Логика обработки сетевой смены ролей
+                        if (data.type === 'update_role') {
+                            userRoles[data.targetUser] = data.role;
+                            updateExistingBadgesAndNames();
+                            return;
+                        }
+
+                        if (data.sender === myUsername) return;
+
+                        if (data.type === 'text') {
+                            displayMessage(data.sender, data.text, false, data.id);
+                        } else if (data.type === 'game_invite') {
+                            if (data.targetUser === myUsername) {
+                                displayInviteMessage(data.sender, data.gameId);
+                            }
+                        } else if (data.type === 'game_accept') {
+                            handleInviteAccepted(data.gameId, data.sender);
+                        } else if (data.type === 'game_move') {
+                            handleRemoteMove(data.gameId, data.cellIndex, data.symbol);
+                        }
+                    },
+                    presence: function(presenceEvent) {
+                        fetchOnlineUsers();
+                    }
+                });
+
+                pubnub.subscribe({ 
+                    channels: [channelName],
+                    withPresence: true 
+                });
+
+                setTimeout(fetchOnlineUsers, 1000);
+
+            } catch (e) {
+                console.log("PubNub Error. Local fallback active.");
+            }
+            scrollToBottom();
+        }
+
+        function fetchOnlineUsers() {
+            if (!pubnub) return;
+            pubnub.hereNow({
+                channels: [channelName],
+                includeUUIDs: true
+            }).then((response) => {
+                const channelInfo = response.channels[channelName];
+                if (channelInfo && channelInfo.occupants) {
+                    currentOnlineUsers = channelInfo.occupants.map(user => user.uuid);
+                }
+            }).catch((error) => {
+                console.error("Presence API Error:", error);
+            });
+        }
+
+        function safePublish(messageData) {
+            if (pubnub) {
+                pubnub.publish({
+                    channel: channelName,
+                    message: messageData
+                });
+            }
+        }
+
+        // Перерисовка всех плашек и галочек при обновлении ролей у пользователей
+        function updateExistingBadgesAndNames() {
+            const allMessages = chatBox.querySelectorAll('.message');
+            allMessages.forEach(msg => {
+                const currentSender = msg.getAttribute('data-sender');
+                if (!currentSender || currentSender === 'KIT_OFFICIAL' || currentSender === 'Бот-Ассистент') return;
+
+                const usernameContainer = msg.querySelector('.username');
+                if (usernameContainer) {
+                    const role = userRoles[currentSender] || 'user';
+                    let badgeHtml = '';
+                    let hasBadge = false;
+
+                    if (role === 'admin') { badgeHtml = `<div class="admin-badge">Администратор</div><br>`; hasBadge = true; }
+                    else if (role === 'curator') { badgeHtml = `<div class="curator-badge">Куратор</div><br>`; hasBadge = true; }
+                    else if (role === 'moderator') { badgeHtml = `<div class="mod-badge">Модератор</div><br>`; hasBadge = true; }
+
+                    let finalInner = `${badgeHtml}<span class="user-name-text-regular">${currentSender}</span>`;
+                    if (hasBadge) {
+                        finalInner += `<img src="very.png" class="verified-badge" alt="✓">`;
+                    }
+                    usernameContainer.innerHTML = finalInner;
+                }
+            });
+        }
+
+        startActionBtn.addEventListener('click', () => {
+            localStorage.setItem('chat_started_' + myUsername, 'true');
+            startBtnContainer.style.display = 'none';
+            chatForm.style.display = 'flex';
+            botMenuContainer.style.display = 'none';
+
+            displayMessage(langData[currentLang].botName, "Для того чтоб активировать панель действий введите /panel", false);
+            scrollToBottom();
+        });
+
+        logoutBtn.addEventListener('click', () => {
+            localStorage.removeItem('chat_username');
+            localStorage.removeItem('chat_started_' + myUsername);
+            window.location.reload();
+        });
+
+        function scrollToBottom() { 
+            chatBox.scrollTop = chatBox.scrollHeight; 
+        }
+
+        function clearUndoProcess() {
+            if (undoTimeoutId) {
+                clearTimeout(undoTimeoutId);
+                undoTimeoutId = null;
+            }
+            pendingDeleteMsgId = null;
+            undoSnackbar.classList.remove('show');
+        }
+
+        undoBtn.addEventListener('click', () => {
+            if (pendingDeleteMsgId) {
+                const targetMsg = document.getElementById(pendingDeleteMsgId);
+                if (targetMsg) {
+                    targetMsg.style.display = 'block';
+                    setTimeout(() => {
+                        targetMsg.style.opacity = '1';
+                        targetMsg.style.transform = 'scale(1)';
+                    }, 10);
+                }
+                clearUndoProcess();
+            }
+        });
+
+        // Функция обработки долгого тапа/клика по сообщению
+        function setupLongPress(element, messageId, senderName) {
+            let pressTimer = null;
+            
+            const startPress = (e) => {
+                if (e.type === 'mousedown' && e.button !== 0) return;
+                
+                element.classList.add('holding');
+                pressTimer = setTimeout(() => {
+                    element.classList.remove('holding');
+                    
+                    // Если зажал ВЛАДЕЛЕЦ и это чужое сообщение — открывается выбор прав управления ролью
+                    if (myUsername === 'KIT_OFFICIAL' && senderName !== 'KIT_OFFICIAL' && senderName !== 'Бот-Ассистент') {
+                        openRoleManagementModal(senderName);
+                    } else {
+                        // Для обычных пользователей запускается удаление по ТЗ
+                        if (confirm(langData[currentLang].deleteConfirm)) {
+                            if (pendingDeleteMsgId) executeFinalDelete(pendingDeleteMsgId);
+                            pendingDeleteMsgId = messageId;
+
+                            element.style.opacity = '0';
+                            element.style.transform = 'scale(0.8)';
+                            setTimeout(() => {
+                                if (pendingDeleteMsgId === messageId) element.style.display = 'none';
+                            }, 300);
+
+                            undoSnackbar.classList.add('show');
+                            undoTimeoutId = setTimeout(() => { executeFinalDelete(messageId); }, 5000);
+                        }
+                    }
+                }, 700);
+            };
+
+            const cancelPress = () => {
+                clearTimeout(pressTimer);
+                element.classList.remove('holding');
+            };
+
+            element.addEventListener('touchstart', startPress, { passive: true });
+            element.addEventListener('touchend', cancelPress, { passive: true });
+            element.addEventListener('touchmove', cancelPress, { passive: true });
+
+            element.addEventListener('mousedown', startPress);
+            element.addEventListener('mouseup', cancelPress);
+            element.addEventListener('mouseleave', cancelPress);
+        }
+
+        // Модальное окно управления должностями для владельца
+        function openRoleManagementModal(targetUser) {
+            userListContainer.innerHTML = '';
+            document.getElementById('modal-title').innerText = `Управление: ${targetUser}`;
+
+            const roles = [
+                { name: '💼 Администратор', value: 'admin' },
+                { name: '🛡️ Куратор', value: 'curator' },
+                { name: '⚔️ Модератор', value: 'moderator' },
+                { name: '👤 Сбросить до Пользователя', value: 'user' }
+            ];
+
+            roles.forEach(roleObj => {
+                const btn = document.createElement('button');
+                btn.className = 'mode-btn';
+                btn.style.width = '100%';
+                btn.innerText = roleObj.name;
+                btn.onclick = () => {
+                    onlineModal.style.display = 'none';
+                    userRoles[targetUser] = roleObj.value;
+                    
+                    // Локально перерисовываем UI и отправляем команду по сети
+                    updateExistingBadgesAndNames();
+                    safePublish({
+                        type: 'update_role',
+                        targetUser: targetUser,
+                        role: roleObj.value
+                    });
+                };
+                userListContainer.appendChild(btn);
+            });
+
+            onlineModal.style.display = 'flex';
+        }
+
+        function executeFinalDelete(msgId) {
+            safePublish({ type: 'delete_msg', msgId: msgId });
+            const targetMsg = document.getElementById(msgId);
+            if (targetMsg) targetMsg.remove();
+            if (pendingDeleteMsgId === msgId) clearUndoProcess();
+        }
+
+        function displayMessage(username, text, isMe, msgId) {
+            if (text.trim() === '/start') return;
+
+            const msgDiv = document.createElement('div');
+            const finalId = msgId || 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+            msgDiv.id = finalId;
+            msgDiv.className = `message ${isMe ? 'my-msg' : 'other-msg'}`;
+            msgDiv.setAttribute('data-sender', username); // сохраняем отправителя
+
+            const isOwner = (username === 'KIT_OFFICIAL');
+            const userRole = userRoles[username] || 'user';
+
+            if (!isMe || isOwner || userRole !== 'user') {
+                const userSpan = document.createElement('div');
+                userSpan.className = 'username';
+                
+                if (isOwner) {
+                    userSpan.innerHTML = `<div class="owner-badge">ВЛАДЕЛЕЦ</div><br><span class="user-name-text">${username}</span><img src="very.png" class="verified-badge" alt="✓">`;
+                } else if (username === 'Бот-Ассистент' || username === 'Bot Assistant' || username === langData.ru.botName || username === langData.en.botName) {
+                    userSpan.innerHTML = `<span class="bot-label-text">${langData[currentLang].botName}</span>`;
+                } else {
+                    let badgeHtml = '';
+                    let hasBadge = false;
+                    if (userRole === 'admin') { badgeHtml = `<div class="admin-badge">Администратор</div><br>`; hasBadge = true; }
+                    else if (userRole === 'curator') { badgeHtml = `<div class="curator-badge">Куратор</div><br>`; hasBadge = true; }
+                    else if (userRole === 'moderator') { badgeHtml = `<div class="mod-badge">Модератор</div><br>`; hasBadge = true; }
+
+                    userSpan.innerHTML = `${badgeHtml}<span class="user-name-text-regular">${username}</span>`;
+                    if (hasBadge) {
+                        userSpan.innerHTML += `<img src="very.png" class="verified-badge" alt="✓">`;
+                    }
+                }
+                msgDiv.appendChild(userSpan);
+            }
+
+            const textSpan = document.createElement('span');
+            textSpan.className = 'msg-content';
+            textSpan.innerHTML = text;
+            msgDiv.appendChild(textSpan);
+
+            setupLongPress(msgDiv, finalId, username);
+            chatBox.appendChild(msgDiv);
+            scrollToBottom();
+        }
+
+        btnSupport.addEventListener('click', () => sendMenuCommand('msgSupport', false));
+        btnGame.addEventListener('click', () => sendMenuCommand('msgGame', true));
+        btnCreator.addEventListener('click', () => sendMenuCommand('msgCreator', false));
+
+        function sendMenuCommand(langKey, isGameMenu) {
+            botMenuContainer.style.display = 'none';
+            const responseText = langData[currentLang][langKey];
+            const botName = langData[currentLang].botName;
+            
+            const msgDiv = document.createElement('div');
+            const finalId = 'bot_msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+            msgDiv.id = finalId;
+            msgDiv.className = 'message other-msg';
+            msgDiv.setAttribute('data-sender', botName);
+            
+            const userSpan = document.createElement('div');
+            userSpan.className = 'username';
+            userSpan.innerHTML = `<span class="bot-label-text">${botName}</span>`;
+            msgDiv.appendChild(userSpan);
+
+            const textSpan = document.createElement('span');
+            textSpan.className = 'msg-content';
+            textSpan.innerHTML = `<div>${responseText}</div>`;
+
+            if (isGameMenu) {
+                const selectContainer = document.createElement('div');
+                selectContainer.className = 'mode-selection-box';
+
+                const botBtn = document.createElement('button');
+                botBtn.className = 'mode-btn';
+                botBtn.innerText = langData[currentLang].botMode;
+                botBtn.onclick = () => {
+                    selectContainer.remove();
+                    buildLocalBotGame(textSpan);
+                };
+
+                const pvpBtn = document.createElement('button');
+                pvpBtn.className = 'mode-btn';
+                pvpBtn.innerText = langData[currentLang].pvpMode;
+                pvpBtn.onclick = () => {
+                    selectContainer.remove();
+                    openOnlineUsersModal(textSpan);
+                };
+
+                selectContainer.appendChild(botBtn);
+                selectContainer.appendChild(pvpBtn);
+                textSpan.appendChild(selectContainer);
+            }
+
+            msgDiv.appendChild(textSpan);
+            setupLongPress(msgDiv, finalId, botName); 
+            chatBox.appendChild(msgDiv);
+            scrollToBottom();
+        }
+
+        function openOnlineUsersModal(targetTextSpan) {
+            userListContainer.innerHTML = '';
+            document.getElementById('modal-title').innerText = langData[currentLang].modalTitle;
+            const filteredUsers = currentOnlineUsers.filter(user => user !== myUsername);
+
+            if (filteredUsers.length === 0) {
+                const noUsersDiv = document.createElement('div');
+                noUsersDiv.className = 'no-users-text';
+                noUsersDiv.innerText = langData[currentLang].noUsers;
+                userListContainer.appendChild(noUsersDiv);
+            } else {
+                filteredUsers.forEach(user => {
+                    const userBtn = document.createElement('button');
+                    userBtn.className = 'mode-btn';
+                    userBtn.style.textAlign = 'left';
+                    userBtn.innerText = `🟢 ${user}`;
+                    userBtn.onclick = () => {
+                        onlineModal.style.display = 'none';
+                        sendPvpInvite(targetTextSpan, user);
+                    };
+                    userListContainer.appendChild(userBtn);
+                });
+            }
+            onlineModal.style.display = 'flex';
+        }
+
+        modalCloseBtn.onclick = () => {
+            onlineModal.style.display = 'none';
+        };
+
+        // --- ЛОГИКА ИГРЫ С БОТОМ (ОДИНОЧНЫЙ РЕЖИМ) ---
+        function buildLocalBotGame(container) {
+            const gameDiv = document.createElement('div');
+            gameDiv.className = 'game-container';
+
+            const statusDiv = document.createElement('div');
+            statusDiv.className = 'game-status';
+            statusDiv.innerText = langData[currentLang].gameTurnX;
+
+            const boardDiv = document.createElement('div');
+            boardDiv.className = 'tic-tac-toe-board';
+
+            let boardState = Array(9).fill(null);
+            let isGameActive = true;
+
+            const winPatterns = [[0,1,2], [3,4,5], [6,7,8], [0,3,6], [1,4,7], [2,5,8], [0,4,8], [2,4,6]];
+
+            function checkWin(player) {
+                return winPatterns.some(pattern => pattern.every(idx => boardState[idx] === player));
+            }
+
+            for (let i = 0; i < 9; i++) {
+                const cell = document.createElement('div');
+                cell.className = 'cell';
+                cell.addEventListener('click', () => {
+                    if (!isGameActive || boardState[i]) return;
+
+                    boardState[i] = '❌';
+                    cell.innerText = '❌';
+
+                    if (checkWin('❌')) {
+                        statusDiv.innerText = langData[currentLang].gameWinX;
+                        isGameActive = false;
+                        terminateGameContainer(container);
+                        return;
+                    }
+
+                    if (!boardState.includes(null)) {
+                        statusDiv.innerText = langData[currentLang].gameDraw;
+                        isGameActive = false;
+                        terminateGameContainer(container);
+                        return;
+                    }
+
+                    statusDiv.innerText = langData[currentLang].gameTurnO;
+                    isGameActive = false;
+
+                    setTimeout(() => {
+                        const emptyCells = boardState.map((val, idx) => val === null ? idx : null).filter(val => val !== null);
+                        if (emptyCells.length > 0) {
+                            const randomIdx = emptyCells[Math.floor(Math.random() * emptyCells.length)];
+                            boardState[randomIdx] = '⭕';
+                            boardDiv.children[randomIdx].innerText = '⭕';
+
+                            if (checkWin('⭕')) {
+                                statusDiv.innerText = langData[currentLang].gameWinO;
+                                terminateGameContainer(container);
+                                return;
+                            }
+
+                            if (!boardState.includes(null)) {
+                                statusDiv.innerText = langData[currentLang].gameDraw;
+                                terminateGameContainer(container);
+                                return;
+                            }
+
+                            statusDiv.innerText = langData[currentLang].gameTurnX;
+                            isGameActive = true;
+                        }
+                    }, 400);
+                });
+                boardDiv.appendChild(cell);
+            }
+
+            gameDiv.appendChild(statusDiv);
+            gameDiv.appendChild(boardDiv);
+            container.appendChild(gameDiv);
+            scrollToBottom();
+        }
+
+        // --- ЛОГИКА СЕТЕВОЙ ИГРЫ (PVP ЧЕРЕЗ PUBNUB) ---
+        function sendPvpInvite(container, targetUser) {
+            const uniqueGameId = 'game_' + Math.random().toString(36).substr(2, 9);
+            container.innerHTML = `<span class="invite-msg-text">${langData[currentLang].inviteSent}<b>${targetUser}</b>${langData[currentLang].inviteWaiting}</span>`;
+            
+            activeOnlineGame = {
+                gameId: uniqueGameId,
+                mySymbol: '❌',
+                currentTurn: '❌',
+                container: container,
+                boardState: Array(9).fill(null)
+            };
+
+            safePublish({
+                sender: myUsername,
+                targetUser: targetUser,
+                type: 'game_invite',
+                gameId: uniqueGameId
+            });
+        }
+
+        function displayInviteMessage(sender, gameId) {
+            const msgDiv = document.createElement('div');
+            const finalId = 'invite_' + gameId;
+            msgDiv.id = finalId;
+            msgDiv.className = 'message other-msg';
+            msgDiv.setAttribute('data-sender', sender);
+
+            const userSpan = document.createElement('div');
+            userSpan.className = 'username';
+            
+            if (sender === 'KIT_OFFICIAL') {
+                userSpan.innerHTML = `<div class="owner-badge">ВЛАДЕЛЕЦ</div><br><span class="user-name-text">${sender}</span><img src="very.png" class="verified-badge" alt="✓">`;
+            } else {
+                userSpan.innerText = sender;
+            }
+            msgDiv.appendChild(userSpan);
+
+            const textSpan = document.createElement('span');
+            textSpan.className = 'msg-content';
+            textSpan.innerHTML = `<div class="invite-recv-text">${langData[currentLang].inviteReceived}</div>`;
+
+            const acceptBtn = document.createElement('button');
+            acceptBtn.className = 'mode-btn';
+            acceptBtn.style.marginTop = '8px';
+            acceptBtn.innerText = langData[currentLang].acceptBtn;
+            
+            acceptBtn.onclick = () => {
+                acceptBtn.remove();
+                activeOnlineGame = {
+                    gameId: gameId,
+                    mySymbol: '⭕',
+                    currentTurn: '❌',
+                    container: textSpan,
+                    boardState: Array(9).fill(null)
+                };
+
+                safePublish({
+                    sender: myUsername,
+                    type: 'game_accept',
+                    gameId: gameId
+                });
+
+                buildOnlineBoard(textSpan);
+            };
+
+            textSpan.appendChild(acceptBtn);
+            msgDiv.appendChild(textSpan);
+            setupLongPress(msgDiv, finalId, sender);
+            chatBox.appendChild(msgDiv);
+            scrollToBottom();
+        }
+
+        function handleInviteAccepted(gameId, opponentName) {
+            if (activeOnlineGame && activeOnlineGame.gameId === gameId) {
+                buildOnlineBoard(activeOnlineGame.container);
+            }
+        }
+
+        function buildOnlineBoard(container) {
+            container.innerHTML = ''; 
+
+            const gameDiv = document.createElement('div');
+            gameDiv.className = 'game-container';
+
+            const statusDiv = document.createElement('div');
+            statusDiv.className = 'game-status';
+            statusDiv.innerText = langData[currentLang].gameTurnX;
+
+            const boardDiv = document.createElement('div');
+            boardDiv.className = 'tic-tac-toe-board';
+
+            for (let i = 0; i < 9; i++) {
+                const cell = document.createElement('div');
+                cell.className = 'cell';
+                cell.id = `online-cell-${i}`;
+                
+                cell.addEventListener('click', () => {
+                    if (!activeOnlineGame) return;
+                    if (activeOnlineGame.boardState[i]) return;
+                    
+                    if (activeOnlineGame.currentTurn !== activeOnlineGame.mySymbol) {
+                        alert(langData[currentLang].notYourTurn);
+                        return;
+                    }
+
+                    executeGameMove(i, activeOnlineGame.mySymbol);
+
+                    safePublish({
+                        sender: myUsername,
+                        type: 'game_move',
+                        gameId: activeOnlineGame.gameId,
+                        cellIndex: i,
+                        symbol: activeOnlineGame.mySymbol
+                    });
+                });
+                boardDiv.appendChild(cell);
+            }
+
+            gameDiv.appendChild(statusDiv);
+            gameDiv.appendChild(boardDiv);
+            container.appendChild(gameDiv);
+            scrollToBottom();
+        }
+
+        function handleRemoteMove(gameId, cellIndex, symbol) {
+            if (activeOnlineGame && activeOnlineGame.gameId === gameId) {
+                executeGameMove(cellIndex, symbol);
+            }
+        }
+
+        function executeGameMove(cellIndex, symbol) {
+            if (!activeOnlineGame) return;
+
+            activeOnlineGame.boardState[cellIndex] = symbol;
+            
+            const cell = activeOnlineGame.container.querySelector(`#online-cell-${cellIndex}`);
+            if (cell) {
+                cell.innerText = symbol;
+            }
+
+            const statusDiv = activeOnlineGame.container.querySelector('.game-status');
+            const winPatterns = [[0,1,2], [3,4,5], [6,7,8], [0,3,6], [1,4,7], [2,5,8], [0,4,8], [2,4,6]];
+            
+            const checkWin = (sym) => winPatterns.some(pattern => pattern.every(idx => activeOnlineGame.boardState[idx] === sym));
+
+            if (checkWin(symbol)) {
+                if (statusDiv) statusDiv.innerText = symbol === '❌' ? langData[currentLang].gameWinX : langData[currentLang].gameWinO;
+                terminateGameContainer(activeOnlineGame.container);
+                activeOnlineGame = null;
+                return;
+            }
+
+            if (!activeOnlineGame.boardState.includes(null)) {
+                if (statusDiv) statusDiv.innerText = langData[currentLang].gameDraw;
+                terminateGameContainer(activeOnlineGame.container);
+                activeOnlineGame = null;
+                return;
+            }
+
+            activeOnlineGame.currentTurn = activeOnlineGame.currentTurn === '❌' ? '⭕' : '❌';
+            if (statusDiv) {
+                statusDiv.innerText = activeOnlineGame.currentTurn === '❌' ? langData[currentLang].gameTurnX : langData[currentLang].gameTurnO;
+            }
+        }
+
+        function terminateGameContainer(container) {
+            setTimeout(() => {
+                const parentMessage = container.closest('.message');
+                if (parentMessage) {
+                    parentMessage.style.opacity = '0';
+                    parentMessage.style.transform = 'scale(0.9)';
+                    setTimeout(() => {
+                        parentMessage.remove();
+                        displayMessage(langData[currentLang].botName, langData[currentLang].gameTerminated, false);
+                        botMenuContainer.style.display = 'block';
+                    }, 300);
+                }
+            }, 2500); 
+        }
+
+        chatForm.addEventListener('submit', function(e) {
+            e.preventDefault();
+            const messageText = msgInput.value.trim();
+
+            if (messageText !== '') {
+                if (messageText.toLowerCase() === '/panel') {
+                    if (botMenuContainer.style.display === 'block') {
+                        botMenuContainer.style.display = 'none';
+                    } else {
+                        botMenuContainer.style.display = 'block';
+                    }
+                    msgInput.value = '';
+                    msgInput.focus();
+                    return; 
+                }
+
+                if (messageText.toLowerCase() === '/back') {
+                    botMenuContainer.style.display = 'block';
+                    msgInput.value = '';
+                    msgInput.focus();
+                    return;
+                }
+
+                const msgId = 'msg_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+                displayMessage(myUsername, messageText, true, msgId);
+                safePublish({ id: msgId, sender: myUsername, type: 'text', text: messageText });
+
+                msgInput.value = '';
+                msgInput.focus();
+            }
+        });
+    </script>
+</body>
+</html>
